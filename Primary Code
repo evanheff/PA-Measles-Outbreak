@@ -14,6 +14,7 @@ library(patchwork)
 library(scales)
 library(tigris)
 library(spdep)
+library(lubridate)
 ```
 
 ```{r setup, include=FALSE}
@@ -22,7 +23,7 @@ knitr::opts_knit$set(root.dir = "/Users/evanheffelfinger/Library/CloudStorage/On
 
 ```{r, Setup Data, include=FALSE}
 vax_rates <- read_excel("PA Measles Outbreak Analysis.xlsx", sheet = "Kindergarten MMR Vax Rates")
-case_counts <- read_excel("PA Measles Outbreak Analysis.xlsx", sheet = "Case Counts (*date*)") #Change Date Here
+case_counts <- read_excel("PA Measles Outbreak Analysis.xlsx", sheet = "Case Counts (11-9)") #Change Date Here
 population_density <- read_excel("PA Measles Outbreak Analysis.xlsx", sheet = "Population Density")
 pa_data <- vax_rates %>%
   left_join(case_counts, by = "county") %>%
@@ -111,6 +112,67 @@ lancaster_ring %>%
   labs(title = "Cases by adjacency to Lancaster County", x = "Case count", y = NULL, color = NULL) +
   theme_minimal(base_size = 13)
 ```
+```{r Mifflin County Highlight}
+mifflin_ring <- pa_data %>%
+  filter(county %in% c("Mifflin", "Juniata", "Snyder", "Union", "Centre", "Huntingdon", "Perry", "Franklin", "Blair", "Clinton", "Perry", "Northumberland", "Clinton")) %>%
+  mutate(
+    ring = factor(
+      case_when(
+        county == "Mifflin" ~ "Epicenter",
+        county %in% c("Juniata", "Snyder", "Union", "Centre", "Huntingdon") ~ "Direct neighbor",
+        TRUE ~ "Second ring"
+      ),
+      levels = c("Epicenter", "Direct neighbor", "Second ring")
+    )
+  )
+
+mifflin_ring %>%
+  arrange(ring) %>%
+  dplyr::select(county, ring, density, `vaccination rate`, `case count`, cases_per_100k) %>%
+  kable(digits = 2, caption = "Mifflin County and its geographic neighbors, by ring") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width = FALSE) %>%
+  column_spec(5, background = spec_color(lancaster_ring$`case count`[order(lancaster_ring$ring)], option = "plasma", direction = -1)) %>%
+  row_spec(which(sort(lancaster_ring$ring) == "Epicenter"), bold = TRUE, background = "#fff3cd")
+
+mifflin_ring %>%
+  ggplot(aes(x = `case count`, y = reorder(county, `case count`), color = ring)) +
+  geom_segment(aes(xend = 0, yend = county), linewidth = 1) +
+  geom_point(size = 4) +
+  scale_color_manual(values = c("Epicenter" = "#d62728", "Direct neighbor" = "#ff7f0e", "Second ring" = "#1f77b4")) +
+  labs(title = "Cases by adjacency to Mifflin County", x = "Case count", y = NULL, color = NULL) +
+  theme_minimal(base_size = 13)
+```
+```{r, Jefferson County Highlight}
+jefferson_ring <- pa_data %>%
+  filter(county %in% c("Jefferson", "Clearfield", "Elk", "Forest", "Clarion", "Armstrong", "Indiana", "Cambria", "Cameron", "McKean", "Warren", "Venango", "Butler")) %>%
+  mutate(
+    ring = factor(
+      case_when(
+        county == "Jefferon" ~ "Epicenter",
+        county %in% c("Clearfield", "Elk", "Forest", "Clarion", "Armstrong", "Indiana") ~ "Direct neighbor",
+        TRUE ~ "Second ring"
+      ),
+      levels = c("Epicenter", "Direct neighbor", "Second ring")
+    )
+  )
+
+jefferson_ring %>%
+  arrange(ring) %>%
+  dplyr::select(county, ring, density, `vaccination rate`, `case count`, cases_per_100k) %>%
+  kable(digits = 2, caption = "Jefferson County and its geographic neighbors, by ring") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"), full_width = FALSE) %>%
+  column_spec(5, background = spec_color(lancaster_ring$`case count`[order(lancaster_ring$ring)], option = "plasma", direction = -1)) %>%
+  row_spec(which(sort(lancaster_ring$ring) == "Epicenter"), bold = TRUE, background = "#fff3cd")
+
+jefferson_ring %>%
+  ggplot(aes(x = `case count`, y = reorder(county, `case count`), color = ring)) +
+  geom_segment(aes(xend = 0, yend = county), linewidth = 1) +
+  geom_point(size = 4) +
+  scale_color_manual(values = c("Epicenter" = "#d62728", "Direct neighbor" = "#ff7f0e", "Second ring" = "#1f77b4")) +
+  labs(title = "Cases by adjacency to Jefferson County", x = "Case count", y = NULL, color = NULL) +
+  theme_minimal(base_size = 13)
+```
+
 
 ```{r, Poisson Model}
 poisson_model <- glm(
@@ -174,6 +236,7 @@ local_clusters %>%
   row_spec(which(local_clusters$cluster_type == "Outlier (low amid high)"), italic = TRUE, background = "#e3f2fd")
 ```
 
+
 ```{r, Load Data for Exemption Analysis}
 school_data <- read_csv("Pennsylvania school immunization rates, 2025-2026 – Pennsylvania school immunization rates.csv") %>%
   filter(Grade == "Kindergarten") %>%
@@ -195,7 +258,6 @@ county_variance <- school_data %>%
   rename(county = County)
 pa_data <- pa_data %>%
   left_join(county_variance, by = "county")
-# Forest County omitted as it has only two K schools with 8 and 17 students.
 ```
 
 ```{r, Lancaster County School Exemptions}
@@ -217,13 +279,58 @@ lancaster_schools %>%
   scale_fill_manual(values = c("FALSE" = "#1f77b4", "TRUE" = "#d62728"), guide = "none") +
   scale_color_manual(values = c("FALSE" = "#1f77b4", "TRUE" = "#d62728"), guide = "none") +
   labs(
-    title = "Kindergarten MMR rate: Lancaster County",
+    title = "Kindergarten MMR Rate: Lancaster County",
     x = NULL,
-    y = "Kindergarten MMR vaccination rate"
+    y = "Kindergarten MMR vaccination rate (%)"
   ) +
   theme_minimal(base_size = 13) +
   theme(legend.position = "none")
 ```
+```{r, Allegheny, Lancaster, Mifflin County Vaccination Rates}
+school_data %>%
+  filter(County %in% c("Lancaster", "Allegheny", "Mifflin"), !is.na(mmr_pct)) %>%
+  ggplot(aes(x = County, y = mmr_pct, fill = County)) +
+  geom_boxplot(width = 0.4, alpha = 0.2, outlier.shape = NA) +
+  geom_jitter(aes(color = County), width = 0.15, size = 2, alpha = 0.7) +
+  geom_hline(yintercept = 95, linetype = "dashed", color = "black") +
+  labs(title = "Kindergarten MMR Rate", y = "Kindergarten MMR vaccination rate (%)") +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "none")
+```
+```{r}
+county_summ <- school_data %>%
+  group_by(County) %>%
+  summarize(n = n(),
+            q25 = quantile(mmr_pct, 0.25),
+            med = median(mmr_pct),
+            q75 = quantile(mmr_pct, 0.75),
+            .groups = "drop") %>%
+  mutate(County_lab = paste0(County, " (n=", n, ")"),
+         County_lab = forcats::fct_reorder(County_lab, med))
+
+school_plot <- school_data %>%
+  filter(!is.na(mmr_pct)) %>%
+  left_join(county_summ %>% select(County, County_lab), by = "County")
+
+highlight <- c("Lancaster", "Allegheny", "Mifflin")
+
+ggplot() +
+  geom_jitter(data = school_plot,
+              aes(x = mmr_pct, y = County_lab),
+              height = 0.15, size = 0.5, alpha = 0.3, color = "grey50") +
+  geom_pointrange(data = county_summ,
+                  aes(x = med, xmin = q25, xmax = q75, y = County_lab,
+                      color = County %in% highlight),
+                  size = 0.25) +
+  geom_vline(xintercept = 95, linetype = "dashed", color = "black") +
+  scale_color_manual(values = c("FALSE" = "grey25", "TRUE" = "red"),
+                     guide = "none") +
+  labs(title = "Kindergarten MMR rate by county",
+       subtitle = "Point = median, bar = IQR, grey dots = individual schools",
+       x = "Kindergarten MMR vaccination rate (%)", y = NULL) +
+  theme_minimal(base_size = 5)
+```
+
 
 ```{r, Maps}
 # County Boundaries
@@ -293,23 +400,22 @@ print(map5)
 ```
 
 ```{r, Load All Pull Snapshots}
-pull_dates <- tribble(
-  ~sheet_suffix, ~pull_date,
-  "8-17", as.Date("2026-08-17"),
-  "8-21", as.Date("2026-08-21"),
-  "8-24", as.Date("2026-08-24"),
-  "8-26", as.Date("2026-08-26"),
-  "8-28", as.Date("2026-08-28"),
-  "8-31", as.Date("2026-08-31"),
-  "9-2",  as.Date("2026-09-02"),
-  "9-4",  as.Date("2026-09-04"),
-  "9-9",  as.Date("2026-09-09"),
-  "9-11", as.Date("2026-09-11"),
-  "9-14", as.Date("2026-09-14"),
-  "9-16", as.Date("2026-09-16"),
-  "9-30", as.Date("2026-09-30"),
-  "10-5", as.Date("2026-10-05")
-)
+pull_dates <- tibble(sheet_name = excel_sheets("PA Measles Outbreak Analysis.xlsx")) %>%
+  filter(str_detect(sheet_name, "^Case Counts \\(\\d+-\\d+\\)$")) %>%
+  mutate(
+    sheet_suffix = str_extract(sheet_name, "\\d+-\\d+"),
+    pull_date    = ymd(paste0("2026-", sheet_suffix)),
+    dow          = wday(pull_date, week_start = 1),   # 1 = Mon, 3 = Wed
+    mmwr_year    = epiyear(pull_date),
+    mmwr_week    = epiweek(pull_date),
+    priority     = case_when(dow == 1 ~ 1, dow == 3 ~ 2, TRUE ~ 3)
+  ) %>%
+  group_by(mmwr_year, mmwr_week) %>%
+  slice_min(priority, n = 1, with_ties = FALSE) %>%   # Monday, else Wednesday
+  ungroup() %>%
+  filter(priority <= 2) %>%
+  arrange(pull_date) %>%
+  dplyr::select(sheet_suffix, pull_date, mmwr_year, mmwr_week)
 
 all_pulls <- pull_dates %>%
   mutate(
@@ -322,29 +428,33 @@ all_pulls <- pull_dates %>%
   unnest(county_data) %>%
   left_join(population_density %>% dplyr::select(county, population), by = "county") %>%
   arrange(pull_date)
+
+# Shared MMWR-week x-axis used by all time-based plots
+wk_scale <- function(...) {
+  scale_x_continuous(name = "MMWR Week (2026)", breaks = scales::breaks_width(1), ...)
+}
 ```
 
 ```{r, Statewide Cumulative Case Rate}
 daily_totals <- all_pulls %>%
-  group_by(pull_date) %>%
-  summarize(total_cases = sum(cases, na.rm = TRUE)) %>%
-  arrange(pull_date) %>%
+  group_by(pull_date, mmwr_week) %>%
+  summarize(total_cases = sum(cases, na.rm = TRUE), .groups = "drop") %>%
+  arrange(mmwr_week) %>%
   mutate(
     new_cases = total_cases - lag(total_cases, default = first(total_cases)),
-    days_elapsed = as.numeric(pull_date - lag(pull_date)),
-    new_cases_per_day = if_else(
-      is.na(days_elapsed), NA_real_,
-      new_cases / days_elapsed
+    weeks_elapsed = mmwr_week - lag(mmwr_week),
+    new_cases_per_week = if_else(
+      is.na(weeks_elapsed), NA_real_,
+      new_cases / weeks_elapsed
     )
   )
 
-ggplot(daily_totals, aes(x = pull_date, y = total_cases)) +
+ggplot(daily_totals, aes(x = mmwr_week, y = total_cases)) +
   geom_line(color = "#1f77b4", linewidth = 1) +
   geom_point(size = 2.5, color = "#1f77b4") +
-  scale_x_date(date_labels = "%b %d", date_breaks = "1 week") +
+  wk_scale() +
   labs(
     title = "Statewide Cumulative Measles Case Count",
-    x = "Date",
     y = "Cumulative Cases"
   ) +
   theme_classic(base_size = 13)
@@ -389,7 +499,7 @@ max_other <- county_active %>%
   summarize(m = max(cases, na.rm = TRUE)) %>%
   pull(m)
 
-ggplot(county_active, aes(x = pull_date, y = cases, group = county, color = county)) +
+ggplot(county_active, aes(x = mmwr_week, y = cases, group = county, color = county)) +
   geom_line(aes(linewidth = line_width, alpha = line_alpha)) +
   geom_point(aes(alpha = line_alpha), size = 1.2) +
   scale_linewidth_identity() +
@@ -410,16 +520,16 @@ ggplot(county_active, aes(x = pull_date, y = cases, group = county, color = coun
     trans = scales::pseudo_log_trans(sigma = 1),
     breaks = c(0, 1, 2, 5, 10, 20, 50, 100, 200, 300)
   ) +
-  scale_x_date(date_labels = "%b %d", date_breaks = "1 week", expand = expansion(mult = c(0.02, 0.12))) +
+  wk_scale(expand = expansion(mult = c(0.02, 0.12))) +
   labs(
     title = "County-Level Measles Case Trajectories",
-    subtitle = paste("Top", top_n, "counties by case count, as of", format(max(county_active$pull_date), "%B %d")),
-    x = "Date", y = "Case count (log)"
+    subtitle = paste("Top", top_n, "counties by case count, as of MMWR Week", max(county_active$mmwr_week)),
+    y = "Case count (log)"
   ) +
   theme_classic(base_size = 12)
 ```
 ```{r, County-Level Case Trajectories per Capita (Overlay)}
-ccounties_with_cases <- all_pulls %>%
+counties_with_cases <- all_pulls %>%
   group_by(county) %>%
   summarize(ever_had_cases = max(cases, na.rm = TRUE) > 0) %>%
   filter(ever_had_cases) %>%
@@ -472,7 +582,7 @@ max_other <- county_active_capita %>%
   summarize(m = max(cases_per_capita, na.rm = TRUE)) %>%
   pull(m)
 
-ggplot(county_active_capita, aes(x = pull_date, y = cases_per_capita, group = county, color = county)) +
+ggplot(county_active_capita, aes(x = mmwr_week, y = cases_per_capita, group = county, color = county)) +
   geom_line(aes(linewidth = line_width, alpha = line_alpha)) +
   geom_point(aes(alpha = line_alpha), size = 1.2) +
   scale_linewidth_identity() +
@@ -493,15 +603,14 @@ ggplot(county_active_capita, aes(x = pull_date, y = cases_per_capita, group = co
     trans = scales::pseudo_log_trans(sigma = 1),
     breaks = c(0, 1, 2, 5, 10, 20, 50, 100, 200, 300)
   ) +
-  scale_x_date(date_labels = "%b %d", date_breaks = "1 week", expand = expansion(mult = c(0.02, 0.12))) +
+  wk_scale(expand = expansion(mult = c(0.02, 0.12))) +
   labs(
     title = "County-Level Measles Case Trajectories per Capita",
-    subtitle = paste("Top", top_n, "counties by case count, as of", format(max(county_active_capita$pull_date), "%B %d")),
-    x = "Date", y = "Cases per 100,000 (log)"
+    subtitle = paste("Top", top_n, "counties by case count, as of MMWR Week", max(county_active_capita$mmwr_week)),
+    y = "Cases per 100,000 (log)"
   ) +
   theme_classic(base_size = 12)
 ```
-
 
 ```{r, Refit NB and ZINB Across All Snapshots}
 model_inputs <- pull_dates %>%
@@ -543,31 +652,31 @@ fit_one_date <- function(df) {
 
 model_over_time <- model_inputs %>%
   mutate(model_results = map(fit_data, fit_one_date)) %>%
-  dplyr::select(pull_date, model_results) %>%
+  dplyr::select(pull_date, mmwr_week, model_results) %>%
   unnest(model_results)
 ```
 
 ```{r, Coefficient Stability Chart}
 model_over_time %>%
   mutate(lower = estimate - 1.96 * se, upper = estimate + 1.96 * se) %>%
-  ggplot(aes(x = pull_date, y = estimate, color = model, fill = model)) +
+  ggplot(aes(x = mmwr_week, y = estimate, color = model, fill = model)) +
   geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.15, color = NA) +
   geom_line(linewidth = 0.9) +
   geom_point(size = 2) +
   facet_wrap(~term, scales = "free_y", ncol = 1) +
   scale_color_manual(values = c("NB" = "#1f77b4", "ZINB" = "#d62728")) +
   scale_fill_manual(values = c("NB" = "#1f77b4", "ZINB" = "#d62728")) +
-  scale_x_date(date_labels = "%b %d", date_breaks = "1 week") +
+  wk_scale() +
   labs(
     title = "NB and ZINB Coefficient Stability Over Time",
-    x = "Date", y = "Coefficient estimate", color = "Model", fill = "Model"
+    y = "Coefficient estimate", color = "Model", fill = "Model"
   ) +
   theme_minimal(base_size = 13)
 ```
 
 ```{r, AIC Comparison Chart (Excluding Early Outlier)}
 aic_data <- model_over_time %>%
-  distinct(pull_date, aic_nb, aic_zinb) %>%
+  distinct(mmwr_week, aic_nb, aic_zinb) %>%
   pivot_longer(cols = c(aic_nb, aic_zinb), names_to = "model", values_to = "aic") %>%
   mutate(model = recode(model, aic_nb = "NB", aic_zinb = "ZINB"))
 
@@ -575,14 +684,14 @@ excluded_point <- aic_data %>% filter(aic > 500)
 
 aic_data %>%
   filter(aic <= 500) %>%
-  ggplot(aes(x = pull_date, y = aic, color = model)) +
+  ggplot(aes(x = mmwr_week, y = aic, color = model)) +
   geom_line(linewidth = 1) +
   geom_point(size = 2.5) +
   scale_color_manual(values = c("NB" = "#1f77b4", "ZINB" = "#d62728")) +
-  scale_x_date(date_labels = "%b %d", date_breaks = "1 week") +
+  wk_scale() +
   labs(
     title = "NB vs. ZINB Model Fit Over Time (AIC)",
-    x = "Date", y = "AIC", color = "Model"
+    y = "AIC", color = "Model"
   ) +
   theme_minimal(base_size = 13)
 ```
@@ -608,22 +717,113 @@ compute_correlations <- function(df) {
 
 correlations_over_time <- model_inputs %>%
   mutate(corr_results = map(fit_data, compute_correlations)) %>%
-  dplyr::select(pull_date, corr_results) %>%
+  dplyr::select(pull_date, mmwr_week, corr_results) %>%
   unnest(corr_results) %>%
   pivot_longer(cols = c(pearson, spearman, kendall), names_to = "method", values_to = "r")
 ```
 
 ```{r, Correlation Trend Chart}
-ggplot(correlations_over_time, aes(x = pull_date, y = r, color = method)) +
+ggplot(correlations_over_time, aes(x = mmwr_week, y = r, color = method)) +
   geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
   geom_line(linewidth = 0.9) +
   geom_point(size = 2) +
   facet_wrap(~pair, ncol = 1, scales = "free_y") +
   scale_color_manual(values = c("pearson" = "#1f77b4", "spearman" = "#ff7f0e", "kendall" = "#2ca02c")) +
-  scale_x_date(date_labels = "%b %d", date_breaks = "1 week") +
+  wk_scale() +
   labs(
     title = "Correlation With Case Count Over Time",
-    x = "Date", y = "Correlation coefficient", color = "Method"
+    y = "Correlation coefficient", color = "Method"
   ) +
   theme_minimal(base_size = 13)
+```
+
+```{r}
+# Weights built once (same county order for every snapshot)
+nb <- poly2nb(pa_counties, queen = TRUE)
+lw <- nb2listw(nb, style = "W", zero.policy = TRUE)
+
+moran_one <- function(df) {
+  x <- pa_counties %>%
+    st_drop_geometry() %>%
+    dplyr::select(county) %>%
+    left_join(df %>% dplyr::select(county, cases), by = "county") %>%
+    mutate(cases = replace_na(cases, 0))
+
+  v <- x$cases
+  if (var(v) == 0) return(NULL)   # Moran's I is undefined when every county is 0
+
+  g <- moran.test(v, lw, zero.policy = TRUE)
+  loc <- localmoran(v, lw, zero.policy = TRUE)
+  lag_v <- lag.listw(lw, v, zero.policy = TRUE)
+
+  list(
+    global = tibble(I = unname(g$estimate[1]),
+                    expected = unname(g$estimate[2]),
+                    p = g$p.value),
+    local = x %>%
+      mutate(local_i = loc[, "Ii"],
+             local_p = loc[, 5],    # two-sided p-value column
+             cluster = case_when(
+               v > mean(v) & lag_v > mean(v) ~ "High-high",
+               v < mean(v) & lag_v < mean(v) ~ "Low-low",
+               v > mean(v) & lag_v < mean(v) ~ "High-low",
+               TRUE ~ "Low-high"))
+  )
+}
+
+moran_results <- all_pulls %>%
+  group_by(pull_date, mmwr_week) %>%
+  nest() %>%
+  ungroup() %>%
+  mutate(res = map(data, moran_one)) %>%
+  filter(!map_lgl(res, is.null))
+
+global_over_time <- moran_results %>%
+  mutate(g = map(res, "global")) %>%
+  dplyr::select(pull_date, mmwr_week, g) %>%
+  unnest(g)
+
+local_over_time <- moran_results %>%
+  mutate(l = map(res, "local")) %>%
+  dplyr::select(pull_date, mmwr_week, l) %>%
+  unnest(l)
+```
+
+```{r}
+ggplot(global_over_time, aes(x = mmwr_week, y = I)) +
+  geom_hline(aes(yintercept = expected), linetype = "dashed", color = "gray50") +
+  geom_line(color = "#1f77b4", linewidth = 0.9) +
+  geom_point(aes(shape = p < 0.05, fill = p < 0.05), size = 3, color = "#1f77b4") +
+  scale_shape_manual(values = c("FALSE" = 21, "TRUE" = 21), guide = "none") +
+  scale_fill_manual(values = c("FALSE" = "white", "TRUE" = "#1f77b4"),
+                    labels = c("FALSE" = "p ≥ 0.05", "TRUE" = "p < 0.05"),
+                    name = NULL) +
+  wk_scale() +
+  labs(title = "Global Moran's I of County Case Counts Over Time",
+       subtitle = "Dashed line = expected I under no spatial autocorrelation",
+       y = "Moran's I") +
+  theme_minimal(base_size = 13)
+#dashed line is -0.-15; E(I) = (-1/(n-1))
+#shows overall distribution becoming more scattered
+```
+
+```{r}
+hh <- local_over_time %>%
+  mutate(sig_hh = local_p < 0.05 & cluster == "High-high")
+
+hh_counties <- hh %>% filter(sig_hh) %>% distinct(county) %>% pull(county)
+
+hh %>%
+  filter(county %in% hh_counties) %>%
+  mutate(county = fct_reorder(county, local_i, .fun = max)) %>%
+  ggplot(aes(x = mmwr_week, y = county, fill = local_i)) +
+  geom_tile(color = "white") +
+  geom_point(data = . %>% filter(sig_hh), shape = 8, size = 1.5) +
+  scale_fill_viridis_c(option = "plasma", name = "Local I") +
+  wk_scale() +
+  labs(title = "Local Moran's I by County Over Time",
+       subtitle = "* = significant high-high cluster (p < 0.05)",
+       y = NULL) +
+  theme_minimal(base_size = 12)
+#Only these four were ever high-high clusters
 ```
