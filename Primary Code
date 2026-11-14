@@ -326,9 +326,8 @@ ggplot() +
   scale_color_manual(values = c("FALSE" = "grey25", "TRUE" = "red"),
                      guide = "none") +
   labs(title = "Kindergarten MMR rate by county",
-       subtitle = "Point = median, bar = IQR, grey dots = individual schools",
        x = "Kindergarten MMR vaccination rate (%)", y = NULL) +
-  theme_minimal(base_size = 5)
+  theme_minimal(base_size = 7)
 ```
 
 
@@ -392,11 +391,23 @@ map5 <- ggplot(map_data) +
   scale_fill_viridis_c(option = "plasma", name = "Cases per 100,000 \nper County") +
   labs(title = "Cases per 100,000 per County", subtitle = paste("As of", Sys.Date())) +
   theme_void(base_size = 11)
+
+#Map 6: Population Density
+map_data <- map_data %>%
+  left_join(pa_data %>% dplyr::select(county, density), by = "county")
+map6 <- ggplot(map_data) +
+  geom_sf(aes(fill = density), color = "white", linewidth = 0.2) +
+  scale_fill_viridis_c(option = "plasma", trans = "log10", labels = scales::comma,
+                       name = "Popuation Denisty \n(per sq. mile, log scale)") +
+  labs(title = "Population Density by County (log scale)")+
+  theme_void(base_size = 11)
+#print maps
 print(map1)
 print(map2)
 print(map3)
 print(map4)
 print(map5)
+print(map6)
 ```
 
 ```{r, Load All Pull Snapshots}
