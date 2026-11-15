@@ -2,7 +2,10 @@
 title: "PA Measles Outbreak Density and Vaccination Analysis"
 author: "Evan Heffelfinger"
 date: "`r Sys.Date()`"
-output: html_document
+output:
+  html_document: default
+  pdf_document: default
+  word_document: default
 ---
 ```{r, Libraries, warning = FALSE}
 library(tidyverse)
@@ -148,7 +151,7 @@ jefferson_ring <- pa_data %>%
   mutate(
     ring = factor(
       case_when(
-        county == "Jefferon" ~ "Epicenter",
+        county == "Jefferson" ~ "Epicenter",
         county %in% c("Clearfield", "Elk", "Forest", "Clarion", "Armstrong", "Indiana") ~ "Direct neighbor",
         TRUE ~ "Second ring"
       ),
@@ -200,40 +203,112 @@ AIC(zinb_model, nb_model)
 ```
 
 ```{r, Spatial Autocorrelation}
+set.seed(2026)
 pa_counties <- counties(state = "PA", cb = TRUE, year = 2022, class = "sf") %>%
   dplyr::select(county = NAME, geometry)
 pa_spatial <- pa_counties %>%
   left_join(case_counts %>% dplyr::select(county, `case count`), by = "county") %>%
   mutate(`case count` = replace_na(`case count`, 0))
-# Moran's I
-nb <- poly2nb(pa_spatial, queen = TRUE)
+nb <- poly2nb(pa_counties, queen = TRUE)
 lw <- nb2listw(nb, style = "W", zero.policy = TRUE)
-moran.test(pa_spatial$`case count`, lw, zero.policy = TRUE)
-# Local Moran's I
-local_moran <- localmoran(pa_spatial$`case count`, lw, zero.policy = TRUE)
-pa_spatial$local_i <- local_moran[, "Ii"]
-pa_spatial$local_p <- local_moran[, "Pr(z != E(Ii))"]
-pa_spatial %>%
-  st_drop_geometry() %>%
-  filter(local_p < 0.05) %>%
-  arrange(desc(local_i)) %>%
-  dplyr::select(county, `case count`, local_i, local_p) %>%
-  kable(digits = 3, caption = "Counties forming statistically significant local spatial clusters (p < 0.05)")
-local_clusters <- pa_spatial %>%
-  st_drop_geometry() %>%
-  filter(local_p < 0.05) %>%
-  mutate(
-    cluster_type = if_else(local_i > 0, "High-high cluster", "Outlier (low amid high)")
-  ) %>%
-  arrange(desc(local_i)) %>%
-  dplyr::select(county, cluster_type, `case count`, local_i, local_p)
+v  <- pa_spatial$`case count`
 
-local_clusters %>%
-  kable(digits = 3, caption = "Counties forming statistically significant local spatial clusters (p < 0.05)") %>%
-  kable_styling(bootstrap_options = c("striped", "hover"), full_width = FALSE) %>%
-  column_spec(3, background = spec_color(local_clusters$`case count`, option = "plasma", direction = -1)) %>%
-  row_spec(which(local_clusters$cluster_type == "High-high cluster"), bold = TRUE, background = "#fff3cd") %>%
-  row_spec(which(local_clusters$cluster_type == "Outlier (low amid high)"), italic = TRUE, background = "#e3f2fd")
+run_local <- function(x) {
+  loc <- localmoran_perm(x, lw, nsim = 1000, zero.policy = TRUE)
+  print(colnames(loc))  
+  tibble(
+    county = pa_spatial$county,
+    cases = v,
+    local_i = loc[, "Ii"],
+    p_sim = loc[, ncol(loc) - 2]
+  ) %>%
+    mutate(p_fdr = p.adjust(p_sim, method = "fdr"))
+}
+
+local_raw <- run_local(v)
+local_log <- run_local(log1p(v))   # reduces Lancaster's leverage
+
+local_raw %>% arrange(desc(local_i)) %>% kable(digits = 3)
+local_log %>% arrange(desc(local_i)) %>% kable(digits = 3)
+```
+```{r, Spatial Autocorrelation (High-High only)}
+local_raw <- local_raw %>%
+  mutate(
+    lag_v = lag.listw(lw, cases, zero.policy = TRUE),
+    quad = case_when(
+      cases > mean(cases) & lag_v > mean(cases) ~ "High-high",
+      cases < mean(cases) & lag_v < mean(cases) ~ "Low-low",
+      cases > mean(cases) & lag_v < mean(cases) ~ "High-low",
+      TRUE ~ "Low-high"
+    )
+  )
+
+local_raw %>%
+  filter(quad == "High-high") %>%
+  arrange(p_sim) %>%
+  kable(digits = 3)
+```
+```{r, Spatial Autocorrelation Visualization}
+# Build quadrant data (use log1p so Lancaster doesn't squash everything else)
+make_quad <- function(x, local_tbl) {
+  z     <- as.numeric(scale(x))
+  lag_z <- lag.listw(lw, z, zero.policy = TRUE)
+  local_tbl %>%
+    mutate(
+      z = z, lag_z = lag_z,
+      quad = case_when(
+        z > 0 & lag_z > 0 ~ "High-high",
+        z < 0 & lag_z < 0 ~ "Low-low",
+        z > 0 & lag_z < 0 ~ "High-low",
+        TRUE              ~ "Low-high"),
+      sig = case_when(
+        p_fdr < 0.05 ~ "FDR < 0.05",
+        p_sim < 0.05 ~ "p < 0.05 (unadjusted)",
+        TRUE         ~ "Not significant"),
+      quad = factor(quad, levels = c("High-high", "Low-low", "High-low", "Low-high"))
+    )
+}
+
+quad_log <- make_quad(log1p(v), local_log)   # log scale (more readable)
+quad_raw <- make_quad(v, local_raw)          # raw counts
+
+quad_cols <- c("High-high" = "red", "Low-low" = "darkgreen",
+               "High-low" = "darkorange", "Low-high" = "royalblue")
+
+moran_scatter <- function(d, ttl) {
+  ggplot(d, aes(x = z, y = lag_z)) +
+    geom_hline(yintercept = 0, color = "grey50") +
+    geom_vline(xintercept = 0, color = "grey50") +
+    geom_smooth(method = "lm", se = FALSE, color = "black",
+                linetype = "dashed", linewidth = 0.6) +
+    geom_point(aes(color = quad, shape = sig, size = sig), alpha = 0.85) +
+    geom_text_repel(data = filter(d, sig != "Not significant" | cases > 20),
+                    aes(label = county), size = 3, max.overlaps = Inf) +
+    scale_color_manual(values = quad_cols, name = "Quadrant") +
+    scale_shape_manual(values = c("Not significant" = 1, "p < 0.05 (unadjusted)" = 16,
+                                  "FDR < 0.05" = 17), name = NULL) +
+    scale_size_manual(values = c("Not significant" = 2, "p < 0.05 (unadjusted)" = 3,
+                                 "FDR < 0.05" = 3.5), guide = "none") +
+    labs(title = ttl,
+         subtitle = "Dashed line slope = global Moran's I",
+         x = "County cases (standardized)",
+         y = "Average of neighboring counties (standardized)") +
+    theme_minimal(base_size = 12)
+}
+
+moran_scatter(quad_log, "Moran scatterplot: log(1 + cases)")
+moran_scatter(quad_raw, "Moran scatterplot: raw case counts")
+
+# LISA cluster map
+map_quad <- pa_counties %>%
+  left_join(quad_log %>% dplyr::select(county, quad, sig), by = "county") %>%
+  mutate(cluster_map = if_else(sig == "Not significant", "Not significant", as.character(quad)))
+
+ggplot(map_quad) +
+  geom_sf(aes(fill = cluster_map), color = "white", linewidth = 0.2) +
+  scale_fill_manual(values = c(quad_cols, "Not significant" = "grey90"), name = NULL) +
+  labs(title = "Local Moran's I cluster map") +
+  theme_void(base_size = 11)
 ```
 
 
@@ -274,7 +349,6 @@ t.test(mmr_pct ~ plain_flagged, lancaster_schools)
 lancaster_schools %>%
   ggplot(aes(x = plain_flagged, y = mmr_pct)) +
   geom_boxplot(aes(fill = plain_flagged), width = 0.4, alpha = 0.3, outlier.shape = NA) +
-  geom_jitter(aes(color = plain_flagged), width = 0.15, size = 3, alpha = 0.8) +
   scale_x_discrete(labels = c("FALSE" = "Other schools\n(n = 76)", "TRUE" = "Plain-community\nschools (n = 7)")) +
   scale_fill_manual(values = c("FALSE" = "#1f77b4", "TRUE" = "#d62728"), guide = "none") +
   scale_color_manual(values = c("FALSE" = "#1f77b4", "TRUE" = "#d62728"), guide = "none") +
@@ -286,6 +360,28 @@ lancaster_schools %>%
   theme_minimal(base_size = 13) +
   theme(legend.position = "none")
 ```
+```{r, Plain-Community vs. Other Mifflin Schools MMR}
+mifflin_schools <- school_data %>%
+  filter(County == "Mifflin", !is.na(mmr_pct)) %>%
+  mutate(plain_flagged = str_detect(School, regex("Mennonite|Amish|Anabaptist", ignore_case = TRUE)))
+lancaster_schools %>%
+  group_by(plain_flagged) %>%
+  summarize(n = n(), mean_mmr = mean(mmr_pct), median_mmr = median(mmr_pct), sd_mmr = sd(mmr_pct))
+mifflin_schools %>%
+  ggplot(aes(x = plain_flagged, y = mmr_pct)) +
+  geom_boxplot(aes(fill = plain_flagged), width = 0.4, alpha = 0.3, outlier.shape = NA) +
+  scale_x_discrete(labels = c("FALSE" = "Other schools\n(n = 4)", "TRUE" = "Plain-community\nschools (n = 1)")) +
+  scale_fill_manual(values = c("FALSE" = "#1f77b4", "TRUE" = "#d62728"), guide = "none") +
+  scale_color_manual(values = c("FALSE" = "#1f77b4", "TRUE" = "#d62728"), guide = "none") +
+  labs(
+    title = "Kindergarten MMR Rate: Mifflin County",
+    x = NULL,
+    y = "Kindergarten MMR vaccination rate (%)"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "none")
+```
+
 ```{r, Allegheny, Lancaster, Mifflin County Vaccination Rates}
 school_data %>%
   filter(County %in% c("Lancaster", "Allegheny", "Mifflin"), !is.na(mmr_pct)) %>%
@@ -750,8 +846,14 @@ ggplot(correlations_over_time, aes(x = mmwr_week, y = r, color = method)) +
 
 ```{r}
 # Weights built once (same county order for every snapshot)
+set.seed(2026)
+
+# Weights built once (same county order for every snapshot)
 nb <- poly2nb(pa_counties, queen = TRUE)
 lw <- nb2listw(nb, style = "W", zero.policy = TRUE)
+
+trans <- log1p      # use identity for raw counts
+nsim  <- 1000
 
 moran_one <- function(df) {
   x <- pa_counties %>%
@@ -760,25 +862,29 @@ moran_one <- function(df) {
     left_join(df %>% dplyr::select(county, cases), by = "county") %>%
     mutate(cases = replace_na(cases, 0))
 
-  v <- x$cases
-  if (var(v) == 0) return(NULL)   # Moran's I is undefined when every county is 0
+  v <- trans(x$cases)
+  if (var(v) == 0) return(NULL)
 
-  g <- moran.test(v, lw, zero.policy = TRUE)
-  loc <- localmoran(v, lw, zero.policy = TRUE)
-  lag_v <- lag.listw(lw, v, zero.policy = TRUE)
+  g     <- moran.mc(v, lw, nsim = nsim, zero.policy = TRUE)
+  loc   <- localmoran_perm(v, lw, nsim = nsim, zero.policy = TRUE)
+  p_col <- grep("folded", colnames(loc))
+  if (length(p_col) == 0) p_col <- grep("Sim", colnames(loc))[1]
+
+  z     <- as.numeric(scale(v))
+  lag_z <- lag.listw(lw, z, zero.policy = TRUE)
 
   list(
-    global = tibble(I = unname(g$estimate[1]),
-                    expected = unname(g$estimate[2]),
+    global = tibble(I = unname(g$statistic),
+                    expected = -1 / (length(v) - 1),
                     p = g$p.value),
     local = x %>%
       mutate(local_i = loc[, "Ii"],
-             local_p = loc[, 5],    # two-sided p-value column
+             local_p = loc[, p_col],
              cluster = case_when(
-               v > mean(v) & lag_v > mean(v) ~ "High-high",
-               v < mean(v) & lag_v < mean(v) ~ "Low-low",
-               v > mean(v) & lag_v < mean(v) ~ "High-low",
-               TRUE ~ "Low-high"))
+               z > 0 & lag_z > 0 ~ "High-high",
+               z < 0 & lag_z < 0 ~ "Low-low",
+               z > 0 & lag_z < 0 ~ "High-low",
+               TRUE              ~ "Low-high"))
   )
 }
 
@@ -804,14 +910,12 @@ local_over_time <- moran_results %>%
 ggplot(global_over_time, aes(x = mmwr_week, y = I)) +
   geom_hline(aes(yintercept = expected), linetype = "dashed", color = "gray50") +
   geom_line(color = "#1f77b4", linewidth = 0.9) +
-  geom_point(aes(shape = p < 0.05, fill = p < 0.05), size = 3, color = "#1f77b4") +
-  scale_shape_manual(values = c("FALSE" = 21, "TRUE" = 21), guide = "none") +
+  geom_point(aes(fill = p < 0.05), shape = 21, size = 3, color = "#1f77b4") +
   scale_fill_manual(values = c("FALSE" = "white", "TRUE" = "#1f77b4"),
                     labels = c("FALSE" = "p ≥ 0.05", "TRUE" = "p < 0.05"),
                     name = NULL) +
   wk_scale() +
   labs(title = "Global Moran's I of County Case Counts Over Time",
-       subtitle = "Dashed line = expected I under no spatial autocorrelation",
        y = "Moran's I") +
   theme_minimal(base_size = 13)
 #dashed line is -0.-15; E(I) = (-1/(n-1))
@@ -833,8 +937,7 @@ hh %>%
   scale_fill_viridis_c(option = "plasma", name = "Local I") +
   wk_scale() +
   labs(title = "Local Moran's I by County Over Time",
-       subtitle = "* = significant high-high cluster (p < 0.05)",
+       subtitle = "* = significant high-high cluster (unadjusted permutation p < 0.05)",
        y = NULL) +
   theme_minimal(base_size = 12)
-#Only these four were ever high-high clusters
 ```
