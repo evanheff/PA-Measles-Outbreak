@@ -26,7 +26,7 @@ knitr::opts_knit$set(root.dir = "/Users/evanheffelfinger/Library/CloudStorage/On
 
 ```{r, Setup Data, include=FALSE}
 vax_rates <- read_excel("PA Measles Outbreak Analysis.xlsx", sheet = "Kindergarten MMR Vax Rates")
-case_counts <- read_excel("PA Measles Outbreak Analysis.xlsx", sheet = "Case Counts (11-9)") #Change Date Here
+case_counts <- read_excel("PA Measles Outbreak Analysis.xlsx", sheet = "Case Counts (11-16)") #Change Date Here
 population_density <- read_excel("PA Measles Outbreak Analysis.xlsx", sheet = "Population Density")
 pa_data <- vax_rates %>%
   left_join(case_counts, by = "county") %>%
@@ -250,8 +250,9 @@ local_raw %>%
 ```
 ```{r, Spatial Autocorrelation Visualization}
 # Build quadrant data (use log1p so Lancaster doesn't squash everything else)
+set.seed(48)
 make_quad <- function(x, local_tbl) {
-  z     <- as.numeric(scale(x))
+  z <- as.numeric(scale(x))
   lag_z <- lag.listw(lw, z, zero.policy = TRUE)
   local_tbl %>%
     mutate(
