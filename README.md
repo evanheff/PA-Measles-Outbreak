@@ -30,7 +30,7 @@ Allegheny County has the most kindergarteners in schools below 70% MMR coverage 
 Mifflin County has the highest incidence in the state (474.8 per 100,000). Four of its five schools sit narrowly below the 95% threshold (mean 91.0%), and one school is flagged at 66.7%, so it may combine diffuse and concentrated structure.
 
 **A third focus formed where county coverage is 91–93%.**
-Jefferson, Indiana, and Clearfield Counties. School-level analysis of this region is still to do.
+Jefferson, Indiana, Clearfield, and Clarion Counties. There is no apparent plain-community subgroup difference between these schools.
 
 ## Methods
 
@@ -51,7 +51,7 @@ Jefferson, Indiana, and Clearfield Counties. School-level analysis of this regio
 - **Keyword-based plain-community flag.** Schools are identified by name, which likely under-ascertains plain-community schools. The Mifflin (n = 1 flagged) and statewide (n = 9) comparisons are descriptive.
 - **Multiple testing.** Local Moran's I cluster results do not survive FDR adjustment.
 - **Small sample and skew.** 67 counties and one extreme value (Lancaster) mean coefficient uncertainty is substantial.
-- **Live outbreak data.** Results are as of week 52 and should be re-checked as the outbreak continues.
+- **Live outbreak data.** Results are as of 2026 MMWR week 52 and should be re-checked as the outbreak continues.
 
 ## Author
 
