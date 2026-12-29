@@ -26,7 +26,7 @@ knitr::opts_knit$set(root.dir = "/Users/evanheffelfinger/Library/CloudStorage/On
 
 ```{r, Setup Data, include=FALSE}
 vax_rates <- read_excel("PA Measles Outbreak Analysis.xlsx", sheet = "Kindergarten MMR Vax Rates")
-case_counts <- read_excel("PA Measles Outbreak Analysis.xlsx", sheet = "Case Counts (12-7)") #Change Date Here
+case_counts <- read_excel("PA Measles Outbreak Analysis.xlsx", sheet = "Case Counts (12-28)") #Change Date Here
 population_density <- read_excel("PA Measles Outbreak Analysis.xlsx", sheet = "Population Density")
 pa_data <- vax_rates %>%
   left_join(case_counts, by = "county") %>%
@@ -587,7 +587,7 @@ daily_totals %>%
   filter(!is.na(new_cases_per_week)) %>%
   ggplot(aes(x = mmwr_week, y = new_cases_per_week)) +
   geom_col(fill = "#1f77b4", width = 0.7) +
-  wk_scale() +
+  wk_scale(expand = expansion(add = 0.5)) +
   labs(
     title = "Statewide New Measles Cases per Week",
     y = "New cases per week"
@@ -656,7 +656,12 @@ ggplot(county_active, aes(x = mmwr_week, y = cases, group = county, color = coun
     trans = scales::pseudo_log_trans(sigma = 1),
     breaks = c(0, 1, 2, 5, 10, 20, 50, 100, 200, 300)
   ) +
-  wk_scale(expand = expansion(mult = c(0.02, 0.12))) +
+  scale_x_continuous(
+  name   = "MMWR Week (2026)",
+  breaks = seq(min(county_active$mmwr_week),
+               max(county_active$mmwr_week), by = 1),
+  expand = expansion(mult = c(0.02, 0.12))
+) + +
   labs(
     title = "County-Level Measles Case Trajectories",
     subtitle = paste("Top", top_n, "counties by case count, as of MMWR Week", max(county_active$mmwr_week)),
@@ -739,7 +744,12 @@ ggplot(county_active_capita, aes(x = mmwr_week, y = cases_per_capita, group = co
     trans = scales::pseudo_log_trans(sigma = 1),
     breaks = c(0, 1, 2, 5, 10, 20, 50, 100, 200, 300)
   ) +
-  wk_scale(expand = expansion(mult = c(0.02, 0.12))) +
+  scale_x_continuous(
+  name   = "MMWR Week (2026)",
+  breaks = seq(min(county_active_capita$mmwr_week),
+               max(county_active_capita$mmwr_week), by = 1),
+  expand = expansion(mult = c(0.02, 0.12))
+) +
   labs(
     title = "County-Level Measles Case Trajectories per Capita",
     subtitle = paste("Top", top_n, "counties by case count, as of MMWR Week", max(county_active_capita$mmwr_week)),
